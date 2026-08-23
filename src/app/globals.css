@@ -51,6 +51,21 @@ body {
   aspect-ratio: 1;
   border-radius: 50%;
   isolation: isolate;
+  user-select: none;
+}
+
+.globe.is-draggable {
+  cursor: grab;
+  touch-action: none;
+}
+
+.globe.is-draggable:active {
+  cursor: grabbing;
+}
+
+.globe:focus-visible {
+  outline: 2px solid #315efb;
+  outline-offset: 0.5rem;
 }
 
 .globe-guides {

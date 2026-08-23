@@ -32,6 +32,62 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 
 type Point = { x: number; y: number; z: number };
+type Quaternion = { x: number; y: number; z: number; w: number };
+
+const IDENTITY_ORIENTATION: Quaternion = { x: 0, y: 0, z: 0, w: 1 };
+
+function multiplyQuaternions(a: Quaternion, b: Quaternion): Quaternion {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+  };
+}
+
+function axisRotation(axis: "x" | "y" | "z", angle: number): Quaternion {
+  const halfAngle = angle / 2;
+  const sine = Math.sin(halfAngle);
+
+  return {
+    x: axis === "x" ? sine : 0,
+    y: axis === "y" ? sine : 0,
+    z: axis === "z" ? sine : 0,
+    w: Math.cos(halfAngle),
+  };
+}
+
+function advanceOrientation(
+  orientation: Quaternion,
+  xAngle: number,
+  yAngle: number,
+  zAngle: number,
+) {
+  let next = orientation;
+  if (xAngle !== 0) next = multiplyQuaternions(axisRotation("x", xAngle), next);
+  if (yAngle !== 0) next = multiplyQuaternions(axisRotation("y", yAngle), next);
+  if (zAngle !== 0) next = multiplyQuaternions(axisRotation("z", zAngle), next);
+
+  const magnitude = Math.hypot(next.x, next.y, next.z, next.w);
+  return {
+    x: next.x / magnitude,
+    y: next.y / magnitude,
+    z: next.z / magnitude,
+    w: next.w / magnitude,
+  };
+}
+
+function rotatePoint(point: Point, orientation: Quaternion): Point {
+  const tx = 2 * (orientation.y * point.z - orientation.z * point.y);
+  const ty = 2 * (orientation.z * point.x - orientation.x * point.z);
+  const tz = 2 * (orientation.x * point.y - orientation.y * point.x);
+
+  return {
+    x: point.x + orientation.w * tx + orientation.y * tz - orientation.z * ty,
+    y: point.y + orientation.w * ty + orientation.z * tx - orientation.x * tz,
+    z: point.z + orientation.w * tz + orientation.x * ty - orientation.y * tx,
+  };
+}
 
 const range = (
   initial: number,
@@ -85,6 +141,10 @@ const GLOBE_DIALS = {
     Markdown: true,
     PowerPoint: true,
     Excel: true,
+  },
+  Interaction: {
+    mouse: true,
+    keyboard: true,
   },
   Appearance: {
     guides: false,
@@ -278,25 +338,12 @@ function makeGuideEdges(
 
 function projectPoint(
   point: Point,
-  xRotation: number,
-  yRotation: number,
-  zRotation: number,
+  orientation: Quaternion,
   radius: number,
   depth: number,
   perspective: number,
 ) {
-  const cosY = Math.cos(yRotation);
-  const sinY = Math.sin(yRotation);
-  const rotatedX = point.x * cosY + point.z * sinY;
-  const yRotatedZ = -point.x * sinY + point.z * cosY;
-  const cosX = Math.cos(xRotation);
-  const sinX = Math.sin(xRotation);
-  const rotatedY = point.y * cosX - yRotatedZ * sinX;
-  const z = point.y * sinX + yRotatedZ * cosX;
-  const cosZ = Math.cos(zRotation);
-  const sinZ = Math.sin(zRotation);
-  const x = rotatedX * cosZ - rotatedY * sinZ;
-  const y = rotatedX * sinZ + rotatedY * cosZ;
+  const { x, y, z } = rotatePoint(point, orientation);
   const perspectiveScale = 1 / (1 - z * perspective * 0.22);
   const proximity = (z + 1) / 2;
 
@@ -312,9 +359,7 @@ function projectPoint(
 function GlobeFile({
   point,
   index,
-  xRotation,
-  yRotation,
-  zRotation,
+  orientation,
   radius,
   depth,
   perspective,
@@ -325,9 +370,7 @@ function GlobeFile({
 }: {
   point: Point;
   index: number;
-  xRotation: ReturnType<typeof useMotionValue<number>>;
-  yRotation: ReturnType<typeof useMotionValue<number>>;
-  zRotation: ReturnType<typeof useMotionValue<number>>;
+  orientation: ReturnType<typeof useMotionValue<Quaternion>>;
   radius: number;
   depth: number;
   perspective: number;
@@ -340,9 +383,7 @@ function GlobeFile({
   const projection = () =>
     projectPoint(
       point,
-      xRotation.get(),
-      yRotation.get(),
-      zRotation.get(),
+      orientation.get(),
       radius,
       depth,
       perspective,
@@ -370,9 +411,7 @@ function GuideNetwork({
   points,
   edges,
   size,
-  xRotation,
-  yRotation,
-  zRotation,
+  orientation,
   radius,
   depth,
   perspective,
@@ -383,9 +422,7 @@ function GuideNetwork({
   points: Point[];
   edges: [number, number][];
   size: number;
-  xRotation: ReturnType<typeof useMotionValue<number>>;
-  yRotation: ReturnType<typeof useMotionValue<number>>;
-  zRotation: ReturnType<typeof useMotionValue<number>>;
+  orientation: ReturnType<typeof useMotionValue<Quaternion>>;
   radius: number;
   depth: number;
   perspective: number;
@@ -398,9 +435,7 @@ function GuideNetwork({
     const projected = points.map((point) =>
       projectPoint(
         point,
-        xRotation.get(),
-        yRotation.get(),
-        zRotation.get(),
+        orientation.get(),
         radius,
         depth,
         perspective,
@@ -444,9 +479,15 @@ export function FileGlobe() {
   const [mounted, setMounted] = useState(false);
   const [renderedSize, setRenderedSize] = useState(p.Sphere.size);
   const globeRef = useRef<HTMLDivElement>(null);
-  const xRotation = useMotionValue(0);
-  const yRotation = useMotionValue(0);
-  const zRotation = useMotionValue(0);
+  const orientation = useMotionValue<Quaternion>(IDENTITY_ORIENTATION);
+  const drag = useRef({
+    active: false,
+    x: 0,
+    y: 0,
+    time: 0,
+    xVelocity: 0,
+    yVelocity: 0,
+  });
   const reduceMotion = useReducedMotion();
   const count = Math.round(p.Icons.count);
   const points = useMemo(
@@ -496,13 +537,100 @@ export function FileGlobe() {
     return () => observer.disconnect();
   }, []);
 
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!p.Interaction.mouse || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      active: true,
+      x: event.clientX,
+      y: event.clientY,
+      time: performance.now(),
+      xVelocity: 0,
+      yVelocity: 0,
+    };
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const current = drag.current;
+    if (!p.Interaction.mouse || !current.active) return;
+
+    const now = performance.now();
+    const elapsed = Math.max((now - current.time) / 1000, 1 / 120);
+    const deltaX = event.clientX - current.x;
+    const deltaY = event.clientY - current.y;
+    const sensitivity = (0.35 * Math.PI) / 180;
+    const maxVelocity = 4;
+    const nextXVelocity = Math.max(
+      -maxVelocity,
+      Math.min(maxVelocity, (-deltaY * sensitivity) / elapsed),
+    );
+    const nextYVelocity = Math.max(
+      -maxVelocity,
+      Math.min(maxVelocity, (deltaX * sensitivity) / elapsed),
+    );
+
+    orientation.set(
+      advanceOrientation(
+        orientation.get(),
+        -deltaY * sensitivity,
+        deltaX * sensitivity,
+        0,
+      ),
+    );
+    current.xVelocity = current.xVelocity * 0.2 + nextXVelocity * 0.8;
+    current.yVelocity = current.yVelocity * 0.2 + nextYVelocity * 0.8;
+    current.x = event.clientX;
+    current.y = event.clientY;
+    current.time = now;
+  };
+
+  const handlePointerEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (performance.now() - drag.current.time > 100) {
+      drag.current.xVelocity = 0;
+      drag.current.yVelocity = 0;
+    }
+    drag.current.active = false;
+    if (event.type === "pointercancel") {
+      drag.current.xVelocity = 0;
+      drag.current.yVelocity = 0;
+    }
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!p.Interaction.keyboard) return;
+    const step = (8 * Math.PI) / 180;
+    let xAngle = 0;
+    let yAngle = 0;
+    if (event.key === "ArrowLeft") yAngle = -step;
+    else if (event.key === "ArrowRight") yAngle = step;
+    else if (event.key === "ArrowUp") xAngle = -step;
+    else if (event.key === "ArrowDown") xAngle = step;
+    else return;
+
+    event.preventDefault();
+    orientation.set(advanceOrientation(orientation.get(), xAngle, yAngle, 0));
+    drag.current.xVelocity = 0;
+    drag.current.yVelocity = 0;
+  };
+
   useAnimationFrame((_time, delta) => {
-    if (reduceMotion) return;
-    const elapsed = delta / 1000;
+    if (reduceMotion || drag.current.active) return;
+    const elapsed = Math.min(delta / 1000, 0.05);
     const radians = Math.PI / 180;
-    xRotation.set(xRotation.get() + elapsed * p.Sphere.xSpeed * radians);
-    yRotation.set(yRotation.get() + elapsed * p.Sphere.ySpeed * radians);
-    zRotation.set(zRotation.get() + elapsed * p.Sphere.zSpeed * radians);
+    orientation.set(
+      advanceOrientation(
+        orientation.get(),
+        elapsed * (p.Sphere.xSpeed * radians + drag.current.xVelocity),
+        elapsed * (p.Sphere.ySpeed * radians + drag.current.yVelocity),
+        elapsed * p.Sphere.zSpeed * radians,
+      ),
+    );
+    const decay = Math.exp(-4 * elapsed);
+    drag.current.xVelocity *= decay;
+    drag.current.yVelocity *= decay;
   });
 
   const radius = Math.max(
@@ -515,23 +643,30 @@ export function FileGlobe() {
       <section className="globe-study" aria-label="Interactive file globe">
         <div
           ref={globeRef}
-          className="globe"
+          className={`globe ${p.Interaction.mouse ? "is-draggable" : ""}`}
           style={
             {
               "--globe-size": `${p.Sphere.size}px`,
             } as React.CSSProperties
           }
-          role="img"
-          aria-label={`${count} file icons arranged evenly on a rotating sphere`}
+          role={p.Interaction.mouse || p.Interaction.keyboard ? "group" : "img"}
+          tabIndex={p.Interaction.keyboard ? 0 : undefined}
+          aria-label={`${count} file icons arranged evenly on a rotating sphere.${p.Interaction.mouse ? " Drag to rotate." : ""}${p.Interaction.keyboard ? " Use the arrow keys to rotate." : ""}`}
+          onKeyDown={handleKeyDown}
+          onPointerCancel={handlePointerEnd}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerEnd}
+          onLostPointerCapture={() => {
+            drag.current.active = false;
+          }}
         >
           {p.Appearance.guides && mounted ? (
             <GuideNetwork
               points={points}
               edges={guideEdges}
               size={renderedSize}
-              xRotation={xRotation}
-              yRotation={yRotation}
-              zRotation={zRotation}
+              orientation={orientation}
               radius={radius}
               depth={p.Sphere.depth}
               perspective={p.Sphere.perspective}
@@ -546,9 +681,7 @@ export function FileGlobe() {
                   key={index}
                   point={point}
                   index={index}
-                  xRotation={xRotation}
-                  yRotation={yRotation}
-                  zRotation={zRotation}
+                  orientation={orientation}
                   radius={radius}
                   depth={p.Sphere.depth}
                   perspective={p.Sphere.perspective}
