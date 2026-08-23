@@ -26,11 +26,5 @@
     "typescript": "^5",
     "wrangler": "^4.125.0"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "workerd"
-    ]
-  },
   "packageManager": "pnpm@11.20.0"
 }

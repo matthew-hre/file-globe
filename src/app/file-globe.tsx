@@ -45,9 +45,9 @@ const GLOBE_DIALS = {
     size: range(520, 280, 760, 10),
     xSpeed: range(0, -30, 30, 0.5),
     ySpeed: range(7, -30, 30, 0.5),
-    zSpeed: range(0, -30, 30, 0.5),
-    depth: range(0.42, 0.15, 0.8, 0.01),
-    perspective: range(0.34, 0, 0.8, 0.01),
+    zSpeed: range(6, -30, 30, 0.5),
+    depth: range(0.65, 0.15, 0.8, 0.01),
+    perspective: range(0.2, 0, 0.8, 0.01),
     distribution: {
       type: "select" as const,
       options: ["Fibonacci", "Blue noise", "Latitude rings", "Random"],
@@ -55,14 +55,14 @@ const GLOBE_DIALS = {
     },
   },
   Icons: {
-    count: range(54, 18, 80, 1),
-    size: range(27, 14, 96, 1),
-    blankOnly: false,
+    count: range(60, 18, 80, 1),
+    size: range(32, 14, 96, 1),
+    blankOnly: true,
     color: { type: "color" as const, default: "#24262b" },
     weight: {
       type: "select" as const,
       options: ["thin", "light", "regular", "bold", "fill"],
-      default: "regular",
+      default: "light",
     },
   },
   "File types": {
@@ -87,7 +87,7 @@ const GLOBE_DIALS = {
     Excel: true,
   },
   Appearance: {
-    guides: true,
+    guides: false,
     connections: range(3, 1, 6, 1),
     threshold: range(0.2, 0, 1, 0.01),
     lineColor: { type: "color" as const, default: "#d4d5d6" },
@@ -95,7 +95,7 @@ const GLOBE_DIALS = {
     lineStyle: {
       type: "select" as const,
       options: ["Solid", "Dashed", "Dotted"],
-      default: "Solid",
+      default: "Dashed",
     },
   },
 };
